@@ -8,9 +8,9 @@ A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CS
 
 - Responsive WhatsApp-inspired chat layout
 - Mobile conversation navigation and desktop two-panel layout
-- Sample contact list and conversation history
+- Live contact and message data loaded from Supabase
 - Search chats and filter by All, Unread, Favorites, and Groups
-- Local demo message composer
+- Message composer UI (outbound sending not yet connected)
 - New-chat contact picker
 - Lightweight dialogs and toast feedback
 - Supabase JavaScript client initialized in the browser with the project publishable key
@@ -58,6 +58,16 @@ The workflow uses the official GitHub Pages Actions:
 - `actions/configure-pages@v5`
 - `actions/upload-pages-artifact@v3`
 - `actions/deploy-pages@v4`
+
+## Supabase data access
+
+The browser client reads:
+- `public.whatsapp_contact`
+- `public.whatsapp_messages`
+
+Realtime subscriptions listen for all row changes on both tables and refresh the displayed conversation data. The client does not write to these tables or send WhatsApp messages.
+
+**Database access note:** the current database has RLS enabled, but its existing policies for `anon` and `authenticated` are permissive `ALL` policies. This means the database currently allows more than the read-only operations performed by this UI. Review those policies before treating the public client as a production security boundary.
 
 ## Responsive behavior
 
