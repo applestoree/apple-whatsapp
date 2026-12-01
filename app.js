@@ -143,7 +143,7 @@
     }
     refreshInProgress = true;
     try {
-      const [contactsResult, messagesResult] = await Promise.all([
+      const [contactsResult, messagesResult, statusEventsResult] = await Promise.all([
         supabaseClient
           .from("whatsapp_contact")
           .select("id,wa_id,profile_name,phone_number,last_seen_at,updated_at")
