@@ -1,6 +1,11 @@
 (() => {
   "use strict";
 
+  const supabaseUrl = "https://kvqukqlyzhokwmkyntad.supabase.co";
+  const supabasePublishableKey = "sb_publishable_814_KiLbAIS9at8ni-fnlg_SdSlrdfd";
+  const supabaseClient = window.supabase.createClient(supabaseUrl, supabasePublishableKey);
+  window.supabaseClient = supabaseClient;
+
   const chats = [
     { id: 1, name: "Maya Putri", initials: "MP", color: "#c78eaa", time: "10:42", preview: "See you this afternoon! ☀️", unread: 2, favorite: true, group: false, online: true,
       messages: [{ from: "them", text: "Hey! Are we still on for coffee?", time: "10:36" }, { from: "me", text: "Absolutely. I know a lovely place near the park.", time: "10:38" }, { from: "them", text: "Perfect, see you there!", time: "10:40" }, { from: "them", text: "See you this afternoon! ☀️", time: "10:42" }] },
