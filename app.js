@@ -157,7 +157,7 @@
         supabaseClient
           .from("whatsapp_message_status_events")
           .select("meta_message_id,status,status_timestamp,created_at")
-          .order("created_at", { ascending: true })
+          .order("created_at", { ascending: false })
           .limit(2000)
       ]);
 
