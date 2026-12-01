@@ -2,7 +2,7 @@
 
 A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CSS, and vanilla JavaScript. The project is configured to publish through GitHub Pages.
 
-> **Scope:** this repository currently contains a front-end interface demo. Conversations and messages are stored in browser memory only. It is not connected to WhatsApp Cloud API, Meta, or Supabase, and it does not send real messages.
+> **Scope:** this repository currently contains a front-end interface demo. The Supabase browser client is initialized with the project's URL and publishable key, but the UI is not yet wired to database tables or WhatsApp Cloud API. Conversations and messages remain in browser memory only; it does not send real messages.
 
 ## Features
 
@@ -13,6 +13,7 @@ A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CS
 - Local demo message composer
 - New-chat contact picker
 - Lightweight dialogs and toast feedback
+- Supabase JavaScript client initialized in the browser with the project publishable key
 - GitHub Actions workflow for GitHub Pages
 
 ## Project structure
@@ -68,6 +69,12 @@ The workflow uses the official GitHub Pages Actions:
 - Update colors, spacing, breakpoints, and component styles in `styles.css`.
 - Update the document shell and accessible labels in `index.html`.
 
+## Supabase client configuration
+
+The browser client is initialized in `app.js` using the Supabase project URL and its **publishable** API key. The key is intended for public client-side use; never put a Supabase secret or legacy `service_role` key in browser code.
+
+The initialized client is exposed as `window.supabaseClient` for subsequent frontend integration. This change only configures the client; it does not yet read or write application data.
+
 ## Future integration
 
-A real messaging product requires a separately scoped backend integration, including WhatsApp Cloud API credentials and webhook handling, secure server-side token storage, message persistence, and the appropriate Supabase schema and access policies. None of those services or credentials are included in this static demo.
+A real messaging product still requires wiring the UI to the existing Supabase Edge Functions and data model, plus WhatsApp Cloud API credentials and webhook handling. Privileged WhatsApp tokens must remain server-side. Database access must continue to follow the project's existing server-mediated access model and policies.
