@@ -99,7 +99,7 @@
       bubble.className = "message " + (message.from === "me" ? "outgoing" : "incoming");
       bubble.innerHTML = '<span class="message-text">' + safeText(message.text) + '</span>' +
         '<span class="message-time">' + safeText(message.time) +
-        (message.from === "me" ? '<span class="ticks">✓✓</span>' : "") + '</span>';
+        (message.from === "me" ? messageStatusMarkup(message.status) : "") + '</span>';
       messagesEl.appendChild(bubble);
     });
     requestAnimationFrame(() => { messageArea.scrollTop = messageArea.scrollHeight; });
@@ -107,6 +107,15 @@
 
   function currentTime() {
     return new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  }
+
+  function messageStatusMarkup(status) {
+    const normalized = String(status || "").toLowerCase();
+    if (normalized === "read") return '<span class="ticks read" title="Read">✓✓</span>';
+    if (normalized === "delivered") return '<span class="ticks" title="Delivered">✓✓</span>';
+    if (normalized === "sent") return '<span class="ticks sent" title="Sent">✓</span>';
+    if (normalized === "failed") return '<span class="ticks failed" title="Failed">!</span>';
+    return '<span class="ticks pending" title="Pending">◷</span>';
   }
 
   function sendMessage(text) {
@@ -141,14 +150,32 @@
           .order("updated_at", { ascending: false }),
         supabaseClient
           .from("whatsapp_messages")
-          .select("id,contact_id,from_number,to_number,direction,message_type,text_body,status,message_timestamp,created_at")
+          .select("id,contact_id,meta_message_id,from_number,to_number,direction,message_type,text_body,status,message_timestamp,created_at")
           .order("message_timestamp", { ascending: true, nullsFirst: true })
           .order("created_at", { ascending: true })
-          .limit(1000)
+          .limit(1000),
+        supabaseClient
+          .from("whatsapp_message_status_events")
+          .select("meta_message_id,status,status_timestamp,created_at")
+          .order("created_at", { ascending: true })
+          .limit(2000)
       ]);
 
       if (contactsResult.error) throw contactsResult.error;
       if (messagesResult.error) throw messagesResult.error;
+      if (statusEventsResult.error) throw statusEventsResult.error;
+
+      const latestStatusByMessageId = new Map();
+      const orderedStatusEvents = (statusEventsResult.data || []).slice().sort((a, b) => {
+        const aTime = Date.parse(a.status_timestamp || a.created_at || "") || 0;
+        const bTime = Date.parse(b.status_timestamp || b.created_at || "") || 0;
+        return aTime - bTime;
+      });
+      orderedStatusEvents.forEach((event) => {
+        if (event.meta_message_id) {
+          latestStatusByMessageId.set(event.meta_message_id, event.status);
+        }
+      });
 
       const byId = new Map();
       const nextChats = (contactsResult.data || []).map((contact) => {
@@ -190,7 +217,9 @@
           from: row.direction === "outbound" ? "me" : "them",
           text: formatPreview(row),
           time: formatMessageTime(timestamp),
-          status: row.status
+          status: row.direction === "outbound" && row.meta_message_id
+            ? (latestStatusByMessageId.get(row.meta_message_id) || row.status)
+            : row.status
         };
         chat.messages.push(message);
         chat.preview = (message.from === "me" ? "You: " : "") + message.text;
@@ -238,6 +267,9 @@
       }, () => refreshWhatsAppData())
       .on("postgres_changes", {
         event: "*", schema: "public", table: "whatsapp_contact"
+      }, () => refreshWhatsAppData())
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "whatsapp_message_status_events"
       }, () => refreshWhatsAppData())
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
