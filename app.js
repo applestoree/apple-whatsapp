@@ -6,22 +6,7 @@
   const supabaseClient = window.supabase.createClient(supabaseUrl, supabasePublishableKey);
   window.supabaseClient = supabaseClient;
 
-  const chats = [
-    { id: 1, name: "Maya Putri", initials: "MP", color: "#c78eaa", time: "10:42", preview: "See you this afternoon! ☀️", unread: 2, favorite: true, group: false, online: true,
-      messages: [{ from: "them", text: "Hey! Are we still on for coffee?", time: "10:36" }, { from: "me", text: "Absolutely. I know a lovely place near the park.", time: "10:38" }, { from: "them", text: "Perfect, see you there!", time: "10:40" }, { from: "them", text: "See you this afternoon! ☀️", time: "10:42" }] },
-    { id: 2, name: "Design Team ✨", initials: "DT", color: "#7d9bce", time: "09:58", preview: "Alex: The new screens look great", unread: 4, favorite: false, group: true,
-      messages: [{ from: "them", text: "Morning everyone! Sharing the latest update.", time: "09:40" }, { from: "me", text: "Thanks, taking a look now.", time: "09:45" }, { from: "them", text: "The new screens look great", time: "09:58" }] },
-    { id: 3, name: "Daniel", initials: "D", color: "#b88e65", time: "Yesterday", preview: "👍 Sounds good to me", unread: 0, favorite: true, group: false, online: false,
-      messages: [{ from: "me", text: "I'll send you the details later today.", time: "18:12" }, { from: "them", text: "👍 Sounds good to me", time: "18:16" }] },
-    { id: 4, name: "Weekend Plans", initials: "WP", color: "#8caa83", time: "Yesterday", preview: "You: Let's make it happen!", unread: 0, favorite: false, group: true,
-      messages: [{ from: "them", text: "Anyone up for a little getaway this weekend?", time: "16:20" }, { from: "me", text: "Let's make it happen!", time: "16:24" }] },
-    { id: 5, name: "Mom ❤️", initials: "M", color: "#c77e7e", time: "Monday", preview: "Don't forget to call grandma", unread: 0, favorite: true, group: false,
-      messages: [{ from: "them", text: "Hope you're having a good day!", time: "12:10" }, { from: "them", text: "Don't forget to call grandma", time: "12:14" }] },
-    { id: 6, name: "Oliver Chen", initials: "OC", color: "#729f9a", time: "Monday", preview: "Photo", unread: 0, favorite: false, group: false,
-      messages: [{ from: "them", text: "Had a great time yesterday. Let's do it again soon!", time: "20:01" }] },
-    { id: 7, name: "Product Updates", initials: "PU", color: "#9a8bc4", time: "Sunday", preview: "New features are here 🎉", unread: 0, favorite: false, group: true,
-      messages: [{ from: "them", text: "New features are here 🎉", time: "11:30" }] }
-  ];
+  const chats = [];
 
   const $ = (selector) => document.querySelector(selector);
   const app = $("#app");
@@ -39,6 +24,9 @@
   let activeChatId = null;
   let activeFilter = "all";
   let toastTimer;
+  let realtimeChannel = null;
+  let refreshInProgress = false;
+  let refreshQueued = false;
 
   const safeText = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -122,17 +110,140 @@
   }
 
   function sendMessage(text) {
-    const chat = chats.find((item) => item.id === activeChatId);
-    const value = text.trim();
-    if (!chat || !value) return;
-    chat.messages.push({ from: "me", text: value, time: currentTime() });
-    chat.preview = "You: " + value;
-    chat.time = currentTime();
-    chat.unread = 0;
-    renderMessages(chat);
-    renderChatList();
-    messageInput.value = "";
-    messageInput.focus();
+    if (!text.trim()) return;
+    showToast("Message sending is not connected yet.");
+  }
+
+  function formatMessageTime(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  }
+
+  function formatPreview(row) {
+    if (row.text_body) return row.text_body;
+    const type = row.message_type || "message";
+    return "[" + type + "]";
+  }
+
+  async function refreshWhatsAppData() {
+    if (refreshInProgress) {
+      refreshQueued = true;
+      return;
+    }
+    refreshInProgress = true;
+    try {
+      const [contactsResult, messagesResult] = await Promise.all([
+        supabaseClient
+          .from("whatsapp_contact")
+          .select("id,wa_id,profile_name,phone_number,last_seen_at,updated_at")
+          .order("updated_at", { ascending: false }),
+        supabaseClient
+          .from("whatsapp_messages")
+          .select("id,contact_id,from_number,to_number,direction,message_type,text_body,status,message_timestamp,created_at")
+          .order("message_timestamp", { ascending: true, nullsFirst: true })
+          .order("created_at", { ascending: true })
+          .limit(1000)
+      ]);
+
+      if (contactsResult.error) throw contactsResult.error;
+      if (messagesResult.error) throw messagesResult.error;
+
+      const byId = new Map();
+      const nextChats = (contactsResult.data || []).map((contact) => {
+        const chat = {
+          id: contact.id,
+          name: contact.profile_name || contact.phone_number || contact.wa_id,
+          initials: (contact.profile_name || contact.phone_number || contact.wa_id || "?").slice(0, 2).toUpperCase(),
+          color: "#789b91",
+          time: "",
+          preview: "No messages yet",
+          unread: 0,
+          favorite: false,
+          group: false,
+          online: false,
+          lastTimestamp: contact.updated_at || "",
+          messages: []
+        };
+        byId.set(contact.id, chat);
+        return chat;
+      });
+
+      (messagesResult.data || []).forEach((row) => {
+        const phone = row.direction === "outbound" ? row.to_number : row.from_number;
+        const key = row.contact_id || ("phone:" + (phone || row.id));
+        let chat = byId.get(key);
+        if (!chat) {
+          const label = phone || "Unknown contact";
+          chat = {
+            id: key, name: label, initials: label.slice(0, 2).toUpperCase(), color: "#789b91",
+            time: "", preview: "", unread: 0, favorite: false, group: false, online: false,
+            lastTimestamp: "", messages: []
+          };
+          byId.set(key, chat);
+          nextChats.push(chat);
+        }
+        const timestamp = row.message_timestamp || row.created_at;
+        const message = {
+          id: row.id,
+          from: row.direction === "outbound" ? "me" : "them",
+          text: formatPreview(row),
+          time: formatMessageTime(timestamp),
+          status: row.status
+        };
+        chat.messages.push(message);
+        chat.preview = (message.from === "me" ? "You: " : "") + message.text;
+        chat.time = message.time;
+        chat.lastTimestamp = timestamp || chat.lastTimestamp;
+      });
+
+      nextChats.sort((a, b) => {
+        const aTime = Date.parse(a.lastTimestamp || "") || 0;
+        const bTime = Date.parse(b.lastTimestamp || "") || 0;
+        return bTime - aTime;
+      });
+      chats.splice(0, chats.length, ...nextChats);
+      renderChatList();
+
+      if (activeChatId !== null) {
+        const activeChat = chats.find((item) => item.id === activeChatId);
+        if (activeChat) renderMessages(activeChat);
+        else {
+          activeChatId = null;
+          app.classList.remove("chat-open");
+          conversationContent.hidden = true;
+          emptyState.hidden = false;
+        }
+      }
+    } catch (error) {
+      console.error("Unable to load WhatsApp data:", error);
+      showToast("Could not load messages from Supabase.");
+      if (!chats.length) chatList.innerHTML = '<div class="empty-list">Unable to load conversations. Check Supabase access and try again.</div>';
+    } finally {
+      refreshInProgress = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        refreshWhatsAppData();
+      }
+    }
+  }
+
+  function startWhatsAppRealtime() {
+    if (realtimeChannel) return;
+    realtimeChannel = supabaseClient
+      .channel("whatsapp-messages-live")
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "whatsapp_messages"
+      }, () => refreshWhatsAppData())
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "whatsapp_contact"
+      }, () => refreshWhatsAppData())
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          showToast("Supabase Realtime connection issue.");
+        }
+      });
   }
 
   function showToast(message) {
@@ -237,5 +348,7 @@
     if (event.target === dialog) dialog.close();
   });
 
-  renderChatList();
+  chatList.innerHTML = '<div class="empty-list">Loading conversations…</div>';
+  startWhatsAppRealtime();
+  refreshWhatsAppData();
 })();
