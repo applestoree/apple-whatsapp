@@ -14,8 +14,9 @@ A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CS
 - New-chat contact picker
 - Lightweight dialogs and toast feedback
 - Supabase JavaScript client initialized in the browser with the project publishable key
-- Reads `whatsapp_contact` and `whatsapp_messages` using Supabase JS SDK
-- Subscribes to INSERT, UPDATE, and DELETE changes on both tables via Supabase Realtime
+- Reads `whatsapp_contact`, `whatsapp_messages`, and `whatsapp_message_status_events` using Supabase JS SDK
+- Subscribes to INSERT, UPDATE, and DELETE changes on all three tables via Supabase Realtime
+- Resolves the latest delivery status event by `meta_message_id` and updates outgoing-message indicators (sent, delivered, read, failed)
 - GitHub Actions workflow for GitHub Pages
 
 ## Project structure
@@ -64,8 +65,9 @@ The workflow uses the official GitHub Pages Actions:
 The browser client reads:
 - `public.whatsapp_contact`
 - `public.whatsapp_messages`
+- `public.whatsapp_message_status_events`
 
-Realtime subscriptions listen for all row changes on both tables and refresh the displayed conversation data. The client does not write to these tables or send WhatsApp messages.
+Realtime subscriptions listen for all row changes on these three tables and refresh the displayed conversation data. Status events are matched to outgoing messages through `meta_message_id`; the newest event (by `status_timestamp`, falling back to `created_at`) controls the visible status indicator. The client does not write to these tables or send WhatsApp messages.
 
 **Database access note:** the current database has RLS enabled, but its existing policies for `anon` and `authenticated` are permissive `ALL` policies. This means the database currently allows more than the read-only operations performed by this UI. Review those policies before treating the public client as a production security boundary.
 
@@ -85,7 +87,7 @@ Realtime subscriptions listen for all row changes on both tables and refresh the
 
 The browser client is initialized in `app.js` using the Supabase project URL and its **publishable** API key. The key is intended for public client-side use; never put a Supabase secret or legacy `service_role` key in browser code.
 
-The initialized client is exposed as `window.supabaseClient`. The app loads contacts and messages from `public.whatsapp_contact` and `public.whatsapp_messages`, then refreshes the conversation list when Realtime reports database changes. The browser does not insert, update, or delete message rows.
+The initialized client is exposed as `window.supabaseClient`. The app loads contacts, messages, and delivery-status events from `public.whatsapp_contact`, `public.whatsapp_messages`, and `public.whatsapp_message_status_events`, then refreshes the conversation list and visible status indicators when Realtime reports database changes. The browser does not insert, update, or delete database rows.
 
 ## Future integration
 
