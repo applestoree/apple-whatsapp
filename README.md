@@ -2,7 +2,7 @@
 
 A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CSS, and vanilla JavaScript. The project is configured to publish through GitHub Pages.
 
-> **Scope:** this repository currently contains a front-end interface demo. The Supabase browser client is initialized with the project's URL and publishable key, but the UI is not yet wired to database tables or WhatsApp Cloud API. Conversations and messages remain in browser memory only; it does not send real messages.
+> **Scope:** this repository reads WhatsApp contacts and messages from the configured Supabase project and listens for database changes through Supabase Realtime. Sending WhatsApp messages is not connected from the browser; outbound delivery remains a separate server-side workflow.
 
 ## Features
 
@@ -14,6 +14,8 @@ A lightweight WhatsApp-inspired messaging interface built with semantic HTML, CS
 - New-chat contact picker
 - Lightweight dialogs and toast feedback
 - Supabase JavaScript client initialized in the browser with the project publishable key
+- Reads `whatsapp_contact` and `whatsapp_messages` using Supabase JS SDK
+- Subscribes to INSERT, UPDATE, and DELETE changes on both tables via Supabase Realtime
 - GitHub Actions workflow for GitHub Pages
 
 ## Project structure
@@ -73,7 +75,7 @@ The workflow uses the official GitHub Pages Actions:
 
 The browser client is initialized in `app.js` using the Supabase project URL and its **publishable** API key. The key is intended for public client-side use; never put a Supabase secret or legacy `service_role` key in browser code.
 
-The initialized client is exposed as `window.supabaseClient` for subsequent frontend integration. This change only configures the client; it does not yet read or write application data.
+The initialized client is exposed as `window.supabaseClient`. The app loads contacts and messages from `public.whatsapp_contact` and `public.whatsapp_messages`, then refreshes the conversation list when Realtime reports database changes. The browser does not insert, update, or delete message rows.
 
 ## Future integration
 
